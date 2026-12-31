@@ -6,3 +6,6 @@ dist/
 
 design-*.png
 
+
+!public/blog/
+!public/blog/**

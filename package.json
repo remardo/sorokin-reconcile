@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "prebuild": "node scripts/build-blog.mjs"
   },
   "dependencies": {
     "@fontsource/manrope": "^5.2.8",
