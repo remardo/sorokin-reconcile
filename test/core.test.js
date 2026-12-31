@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cents,money,aggregate,reconcile,reportRows,esc,safeCSV,inspectZip} from '../src/core.js';
+const mapping={header:1,key:0,amount:1,party:-1};
+const left=[['Документ','Сумма'],['A1','1000'],['A2','200,50'],['A2','49,50'],['A3','-100'],['A4','0']];
+const right=[['Документ','Сумма'],['A1','1000'],['A2','250,01'],['A5','300'],['A4','0']];
+test('signed rubles convert to exact kopecks, including grouping and parentheses',()=>{assert.equal(cents('1 250,50 ₽'),125050n);assert.equal(cents('(500,25)'),-50025n);assert.equal(cents('-0.01'),-1n);assert.equal(cents(0.1+0.2),30n);assert.equal(money(-123456789012345678n),'-1 234 567 890 123 456,78');});
+test('fractional cents and nonfinite numeric values rejected',()=>{for(const v of ['1,001','1e3','--1','',NaN,Infinity,1.00001,0.301])assert.throws(()=>cents(v));});
+test('duplicates summed with source rows and missing zero retained',()=>{const l=aggregate(left,mapping,{trim:true}),r=aggregate(right,mapping,{trim:true});const result=reconcile(l,r);assert.equal(l.total,115000n);assert.equal(r.total,155001n);assert.equal(result.difference,-40001n);assert.equal(result.rows.find(r=>r.key==='A2').leftRows.length,2);assert.equal(result.rows.find(r=>r.key==='A4').status,'match');assert.deepEqual(result.counts,{match:2,difference:1,left:1,right:1});});
+test('tolerance inclusive and applied per key',()=>{const l=aggregate(left,mapping),r=aggregate(right,mapping);assert.equal(reconcile(l,r,{tolerance:'0,01'}).counts.match,3);assert.throws(()=>reconcile(l,r,{tolerance:'-1'}));});
+test('counterparty forms a composite key and key normalization is optional',()=>{const rows=[['Номер','Сумма','Контрагент'],[' 01 ','1','Клиент'],['01','2','клиент'],['01','3','Другой']];assert.equal(aggregate(rows,{...mapping,party:2},{trim:true,ignoreCase:true}).groups.size,2);assert.equal(aggregate(rows,{...mapping,party:2},{trim:false,ignoreCase:false}).groups.size,3);});
+test('invalid rows produce diagnostics and block comparison',()=>{const a=aggregate([['Номер','Сумма'],['','100'],['A','ошибка'],['','']],mapping);assert.equal(a.errors.length,2);assert.equal(a.errors[0].row,2);assert.equal(a.blank,1);assert.throws(()=>reconcile(a,aggregate(right,mapping)));});
+test('inverting mirrored values preserves original values',()=>{const a=aggregate([['Номер','Сумма'],['A','-25,10']],mapping,{invert:true});assert.equal(a.total,2510n);assert.equal([...a.groups.values()][0].rows[0].original,'-25,10');});
+test('different number formatting and leading zeros stay different keys',()=>{const a=aggregate([['Номер','Сумма'],['001',1],['1',2]],mapping);assert.equal(a.groups.size,2);assert.equal(a.total,300n);});
+test('invalid mappings and excessive rows fail clearly',()=>{assert.throws(()=>aggregate(left,{...mapping,amount:0}));assert.throws(()=>aggregate(left,{...mapping,header:0}));assert.throws(()=>aggregate(Array.from({length:10101},()=>['A','1']),mapping));});
+test('report includes source rows and escapes HTML/formula text',()=>{const r=reconcile(aggregate(left,mapping),aggregate(right,mapping));assert.equal(reportRows(r)[2][6],'3, 4');assert.equal(esc('<img onerror="x">'),'&lt;img onerror=&quot;x&quot;&gt;');assert.equal(safeCSV('=SUM(A1)'),"'=SUM(A1)");assert.throws(()=>inspectZip(new ArrayBuffer(25)));});
